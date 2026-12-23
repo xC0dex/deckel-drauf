@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCents, split, balances, transfers, summary, validate, total } from '../logic.js';
+import { parseCents, split, balances, transfers, summary, validate, total, perPerson } from '../logic.js';
 
 const people = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: { a: 'Anna', b: 'Ben', c: 'Cem', d: 'Dana' }[id] }));
 const item = (by, cents, who, extra) => ({ id: Math.random().toString(36), by, cents, for: [...who], note: '', at: 1, settle: false, ...extra });
@@ -52,13 +52,29 @@ test('Rückzahlungen zählen nicht als Ausgabe', () => {
 
 test('Text für den Chat', () => {
   const text = summary(event(item('a', 1500, 'b', { note: 'Essen' }))).replaceAll('\u00a0', ' ');
-  assert.equal(text, 'Test\n\nBen gibt Anna 15,00 €\n\nEingetragen:\n- Essen: Anna zahlt 15,00 € für Ben');
+  assert.equal(text, 'Test\n\nBen überweist Anna 15,00 €\n\nEingetragen:\n- Essen: Anna zahlt 15,00 € für Ben');
 });
 
-test('Sicherung prüfen', () => {
-  const data = { v: 1, current: 'e', events: [event(item('a', 1500, 'ab'))] };
-  assert.deepEqual(validate(JSON.parse(JSON.stringify(data))), data);
-  for (const bad of [null, {}, { v: 2, events: [] }, { ...data, events: [event(item('x', 1, 'a'))] }, { ...data, events: [event(item('a', 1.5, 'a'))] }]) {
+test('Details je Person', () => {
+  const e = event(item('a', 4000, 'abcd'), item('b', 1000, 'a', { settle: true }));
+  assert.deepEqual(perPerson(e).slice(0, 3), [
+    { id: 'a', paid: 4000, share: 1000, open: 2000 },
+    { id: 'b', paid: 0, share: 1000, open: 0 },
+    { id: 'c', paid: 0, share: 1000, open: -1000 },
+  ]);
+});
+
+test('Gespeicherte Daten prüfen', () => {
+  const make = (...items) => ({
+    v: 2, current: 'e', groups: [{ id: 'g', name: 'Gruppe', people }],
+    events: [{ id: 'e', group: 'g', name: 'Test', ended: false, items }],
+  });
+  const good = make(item('a', 1500, 'ab'));
+  assert.deepEqual(validate(structuredClone(good)), good);
+  assert.deepEqual(validate({ v: 2, current: null, groups: [], events: [] }).current, null);
+  const orphan = make();
+  orphan.events[0].group = 'weg';
+  for (const bad of [null, {}, { v: 1, events: [] }, orphan, make(item('x', 1, 'a')), make(item('a', 1.5, 'a')), make(item('a', 1, 'aa')), make(item('a', 1, ''))]) {
     assert.throws(() => validate(bad));
   }
 });

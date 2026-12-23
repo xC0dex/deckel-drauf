@@ -104,29 +104,49 @@ export function summary(event) {
   const lines = [event.name, ''];
   if (open.length === 0) lines.push('Alle sind quitt.');
   for (const t of open) {
-    lines.push(`${nameOf(event, t.from)} gibt ${nameOf(event, t.to)} ${formatCents(t.cents)}`);
+    lines.push(`${nameOf(event, t.from)} überweist ${nameOf(event, t.to)} ${formatCents(t.cents)}`);
   }
   if (event.items.length > 0) lines.push('', 'Eingetragen:');
   for (const i of event.items) {
     const by = nameOf(event, i.by);
     lines.push(i.settle
-      ? `- ${by} hat ${nameOf(event, i.for[0])} ${formatCents(i.cents)} zurückgegeben`
+      ? `- ${by} hat ${nameOf(event, i.for[0])} ${formatCents(i.cents)} überwiesen`
       : `- ${i.note || 'Ausgabe'}: ${by} zahlt ${formatCents(i.cents)} für ${forText(event, i.for)}`);
   }
   return lines.join('\n');
 }
 
-/** Prüft eine Sicherung vollständig. Gibt saubere Daten zurück oder wirft. */
+/** Je Person: ausgelegt, eigener Anteil, offener Saldo (nach Rückzahlungen). */
+export function perPerson(event) {
+  const open = balances(event);
+  const rows = new Map(event.people.map((p) => [p.id, { id: p.id, paid: 0, share: 0, open: open.get(p.id) }]));
+  for (const item of event.items) {
+    if (item.settle) continue;
+    rows.get(item.by).paid += item.cents;
+    for (const [id, share] of split(item)) rows.get(id).share += share;
+  }
+  return [...rows.values()];
+}
+
+/** Prüft gespeicherte Daten vollständig. Gibt saubere Daten zurück oder wirft. */
 export function validate(data) {
-  const check = (ok) => { if (!ok) throw new Error('Keine gültige quitt-Sicherung'); };
+  const check = (ok) => { if (!ok) throw new Error('Keine gültigen quitt-Daten'); };
   const str = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
   const unique = (ids) => new Set(ids).size === ids.length;
-  check(data && data.v === 1 && Array.isArray(data.events));
+  check(data && data.v === 2 && Array.isArray(data.groups) && Array.isArray(data.events));
+
+  const groups = data.groups.map((g) => {
+    check(g && str(g.id, 64) && str(g.name, 60) && Array.isArray(g.people) && g.people.length >= 2);
+    check(g.people.every((p) => p && str(p.id, 64) && str(p.name, 30)) && unique(g.people.map((p) => p.id)));
+    return { id: g.id, name: g.name, people: g.people.map(({ id, name }) => ({ id, name })) };
+  });
+  check(unique(groups.map((g) => g.id)));
+
   const events = data.events.map((e) => {
-    check(e && str(e.id, 64) && str(e.name, 60) && Array.isArray(e.people) && Array.isArray(e.items));
-    check(e.people.length >= 2 && e.people.every((p) => p && str(p.id, 64) && str(p.name, 30)));
-    const ids = e.people.map((p) => p.id);
-    check(unique(ids));
+    check(e && str(e.id, 64) && str(e.name, 60) && Array.isArray(e.items));
+    const group = groups.find((g) => g.id === e.group);
+    check(group);
+    const ids = group.people.map((p) => p.id);
     const items = e.items.map((i) => {
       check(i && str(i.id, 64) && ids.includes(i.by) && Array.isArray(i.for) && i.for.length > 0);
       check(unique(i.for) && i.for.every((id) => ids.includes(id)));
@@ -135,9 +155,10 @@ export function validate(data) {
       return { id: i.id, by: i.by, for: [...i.for], cents: i.cents, note: i.note, at: i.at, settle: i.settle === true };
     });
     check(unique(items.map((i) => i.id)));
-    return { id: e.id, name: e.name, people: e.people.map(({ id, name }) => ({ id, name })), items };
+    return { id: e.id, group: e.group, name: e.name, ended: e.ended === true, items };
   });
   check(unique(events.map((e) => e.id)));
-  const current = events.some((e) => e.id === data.current) ? data.current : events[0]?.id ?? null;
-  return { v: 1, current, events };
+
+  const current = events.some((e) => e.id === data.current) ? data.current : events.at(-1)?.id ?? null;
+  return { v: 2, current, groups, events };
 }
