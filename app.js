@@ -8,17 +8,18 @@ const live = document.getElementById('live');
 // ---------- Daten ----------
 
 let state = { v: 2, current: null, groups: [], events: [] };
-let broken = false;
+let broken = null; // unlesbare Daten im Original
 
 function load() {
-  const raw = localStorage.getItem(KEY);
-  if (raw === null) return;
+  let raw = null;
   try {
-    state = validate(JSON.parse(raw));
+    raw = localStorage.getItem(KEY);
+    if (raw !== null) state = validate(JSON.parse(raw));
   } catch {
-    // Nie stillschweigend überschreiben: Original beiseitelegen.
-    localStorage.setItem(`${KEY}.defekt.${Date.now()}`, raw);
-    broken = true;
+    if (raw === null) return say('Der Browser erlaubt hier kein Speichern. Öffne quitt vom Home-Bildschirm.');
+    broken = raw;
+    // Kopie behalten, bevor neue Einträge das Original überschreiben.
+    try { localStorage.setItem(`${KEY}.defekt`, raw); } catch { /* Das Original liegt noch unter KEY. */ }
   }
 }
 
@@ -27,10 +28,10 @@ function commit(change, message) {
   const before = JSON.stringify(state);
   change();
   try {
-    localStorage.setItem(KEY, JSON.stringify(state));
+    localStorage.setItem(KEY, JSON.stringify(validate(state)));
   } catch {
     state = JSON.parse(before);
-    say('Nicht gespeichert: Der Speicher ist voll oder gesperrt.');
+    say('Das ließ sich nicht speichern. Es wurde nichts geändert.');
     render();
     return;
   }
@@ -145,7 +146,8 @@ function renderWelcome() {
     h('section', { className: 'welcome' },
       h('h1', {}, 'quitt'),
       h('p', {}, 'Ausgaben eintragen, am Ende wissen, wer wem wie viel überweist.'),
-      broken && h('p', {}, 'Die gespeicherten Daten waren nicht lesbar. Eine Kopie liegt noch auf diesem Gerät. Stelle am besten deine letzte Sicherung wieder her.'),
+      broken && h('p', {}, 'Die gespeicherten Daten waren nicht lesbar. Sichere sie als Datei und stelle dann deine letzte Sicherung wieder her.'),
+      broken && button('Unlesbare Daten sichern', () => saveFile(broken, 'defekt')),
       status(),
       button('Gruppe anlegen', () => showGroup(), 'primary'),
       button('Sicherung wiederherstellen', restore)),
@@ -412,8 +414,10 @@ async function shareSummary(event) {
   render();
 }
 
-async function backup() {
-  const file = new File([JSON.stringify(state, null, 2)], `quitt-${new Date().toLocaleDateString('sv')}.json`, { type: 'application/json' });
+const backup = () => saveFile(JSON.stringify(state, null, 2), 'sicherung');
+
+async function saveFile(text, kind) {
+  const file = new File([text], `quitt-${kind}-${new Date().toLocaleDateString('sv')}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });

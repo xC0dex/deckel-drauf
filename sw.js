@@ -1,23 +1,23 @@
-// Antwortet sofort aus dem Cache und holt neue Dateien im Hintergrund.
-// Änderungen sind deshalb beim übernächsten Öffnen da.
-const CACHE = 'quitt';
+// Jede Version bekommt einen eigenen Cache, der nur vollständig gefüllt aktiv wird.
+// So laufen nie alte und neue Dateien gemischt. Eine neue Version gilt, sobald die
+// App einmal ganz geschlossen war. VERSION setzt "npm run stamp", ein Test prüft sie.
+const VERSION = 'e7b80500f928';
 const FILES = ['./', 'app.js', 'logic.js', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png'];
+const CACHE = `quitt-${VERSION}`;
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE)
-    .then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' }))))
-    .then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))));
 });
 
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys()
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith('quitt-') && k !== CACHE).map((k) => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
 
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
-  const key = e.request.mode === 'navigate' ? './' : e.request;
-  const fresh = fetch(e.request.url, { cache: 'no-cache' }).then(async (res) => {
-    if (res.ok) await (await caches.open(CACHE)).put(key, res.clone());
-    return res;
-  });
-  e.waitUntil(fresh.catch(() => {}));
-  e.respondWith(caches.match(key).then((hit) => hit || fresh));
+  if (e.request.method !== 'GET') return;
+  e.respondWith(caches.open(CACHE)
+    .then((c) => c.match(e.request, { ignoreSearch: true }))
+    .then((hit) => hit || fetch(e.request)));
 });

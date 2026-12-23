@@ -18,8 +18,9 @@ Die Seite braucht HTTPS, sonst funktionieren Offline-Betrieb und Teilen nicht.
 ## Entwickeln
 
 ```bash
-npm start   # http://localhost:4173
-npm test    # Node, ohne Abhängigkeiten
+npm start       # http://localhost:4173
+npm test        # Node, ohne Abhängigkeiten
+npm run stamp   # vor jedem Commit an der App: neue Version für den Offline-Cache
 ```
 
 Kein Build-Schritt: Die Dateien im Ordner sind die App.
@@ -29,6 +30,7 @@ Kein Build-Schritt: Die Dateien im Ordner sind die App.
 | `logic.js` | Beträge, Aufteilung, Abrechnung, Prüfung der Sicherung (ohne DOM, getestet) |
 | `app.js` | Oberfläche und Speichern |
 | `sw.js` | Offline-Cache. Eine neue Datei muss dort in `FILES` |
+| `stamp.js` | Setzt die Version in `sw.js`, ein Test prüft sie |
 
 ### So wird abgerechnet
 
