@@ -3,7 +3,7 @@ import { parseCents, formatCents, split, transfers, total, nameOf, summary, perP
 const KEY = 'quitt.v2';
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
-const toastEl = document.getElementById('toast');
+const live = document.getElementById('live');
 
 // ---------- Daten ----------
 
@@ -22,7 +22,7 @@ function load() {
   }
 }
 
-/** Ändern, speichern, neu zeichnen. Der Hinweis bietet auf Wunsch "Rückgängig". */
+/** Ändern, speichern, neu zeichnen. Mit message gibt es eine Rückmeldung samt "Rückgängig". */
 function commit(change, message) {
   const before = JSON.stringify(state);
   change();
@@ -30,12 +30,12 @@ function commit(change, message) {
     localStorage.setItem(KEY, JSON.stringify(state));
   } catch {
     state = JSON.parse(before);
+    say('Nicht gespeichert: Der Speicher ist voll oder gesperrt.');
     render();
-    toast('Nicht gespeichert: Der Speicher ist voll oder gesperrt.');
     return;
   }
+  say(message, message && (() => commit(() => { state = JSON.parse(before); })));
   render();
-  if (message) toast(message, () => commit(() => { state = JSON.parse(before); }));
 }
 
 const groupOf = (event) => state.groups.find((g) => g.id === event.group);
@@ -67,23 +67,26 @@ function names(event, ids) {
 const everyone = (event, ids) => (ids.length === event.people.length ? ['alle'] : names(event, ids));
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-let toastTimer;
-function toast(text, undo) {
-  clearTimeout(toastTimer);
-  const hide = () => { toastEl.className = ''; toastEl.replaceChildren(); };
-  toastEl.replaceChildren(h('span', {}, text), ...(undo ? [button('Rückgängig', () => { hide(); undo(); })] : []));
-  toastEl.className = 'on';
-  toastTimer = setTimeout(hide, 6000);
+/** Rückmeldung zur letzten Aktion. Steht im Layout, verdeckt also nichts, und bleibt bis zur nächsten Eingabe. */
+let notice = null;
+function say(text, undo) {
+  notice = text ? { text, undo } : null;
+  live.textContent = text ?? '';
 }
+const noticeContent = () => (notice
+  ? [h('span', {}, notice.text), ...(notice.undo ? [button('Rückgängig', notice.undo)] : [])] : []);
+const status = () => h('div', { className: 'status' }, noticeContent());
 
-function openSheet(title, ...content) {
-  sheet.replaceChildren(
-    h('header', {}, h('h2', {}, title), button('Schließen', () => sheet.close())),
-    ...content.flat().filter(Boolean),
-  );
+/** Untere Leiste: Alles Antippbare liegt in Daumenreichweite. */
+const dock = (main, ...links) => h('div', { className: 'dock' }, main, h('nav', {}, links.flat()));
+
+/** Dialog. bar ist die untere Leiste, ohne Angabe nur "Schließen". */
+function openSheet(title, content, bar = dock(null, closeButton('Schließen'))) {
+  sheet.replaceChildren(h('header', {}, h('h1', {}, title)), h('div', { className: 'body' }, content.filter(Boolean)), bar);
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
 }
+const closeButton = (text = 'Abbrechen') => button(text, () => sheet.close());
 
 // ---------- Startseite ----------
 
@@ -95,12 +98,7 @@ function render() {
   else renderEntry(view(event));
 }
 
-function topbar(event, action) {
-  return h('header', {},
-    h('button', { type: 'button', className: 'title', onclick: showEvents, 'aria-label': `${event.name}, Anlass wechseln` },
-      h('h1', {}, event.name), h('span', {}, groupOf(event).name)),
-    action);
-}
+const heading = (event) => h('header', {}, h('h1', {}, event.name), h('span', { className: 'sub' }, groupOf(event).name));
 
 /** Offener Anlass: direkt eintragen. */
 let draft = null;
@@ -113,32 +111,32 @@ function renderEntry(event) {
   draft.known = new Set(ids);
 
   const n = event.items.filter((i) => !i.settle).length;
-  app.replaceChildren(
-    topbar(event, event.items.length > 0 && button('Beenden', () => commit(() => { find(event.id).ended = true; }), 'pill')),
-    form(event, draft, 'Eintragen', (values) => {
-      draft = null;
-      commit(() => find(event.id).items.push({ id: newId(), ...values, at: Date.now(), settle: false }), 'Eingetragen');
-      scrollTo(0, 0);
-    }),
-    event.items.length > 0 && button(`${plural(n, 'Ausgabe', 'Ausgaben')}, ${formatCents(total(event))}`, () => showDetails(event.id), 'more'),
-  );
+  app.replaceChildren(heading(event), form(event, draft, 'Eintragen', (values) => {
+    draft = null;
+    commit(() => find(event.id).items.push({ id: newId(), ...values, at: Date.now(), settle: false }), `${values.note || 'Ausgabe'} eingetragen, ${formatCents(values.cents)}`);
+    scrollTo(0, 0);
+  }, [
+    button('Anlässe', showEvents),
+    event.items.length > 0 && button(plural(n, 'Ausgabe', 'Ausgaben'), () => showDetails(event.id)),
+    event.items.length > 0 && button('Beenden', () => commit(() => { find(event.id).ended = true; })),
+  ]));
 }
 
 /** Beendeter Anlass: wer überweist wem wie viel. */
 function renderResult(event) {
   const open = transfers(event);
   app.replaceChildren(
-    topbar(event, button('Weiter eintragen', () => commit(() => { find(event.id).ended = false; }), 'pill')),
-    h('section', { className: 'result', 'aria-label': 'Abrechnung' },
+    heading(event),
+    h('section', { className: 'body', 'aria-label': 'Abrechnung' },
       open.length === 0 ? h('p', { className: 'done' }, 'Alle sind quitt.')
         : h('ul', {}, open.map((t) => h('li', { className: 'transfer' },
           h('p', {}, tag(event, t.from), ' überweist ', tag(event, t.to)),
           h('strong', {}, formatCents(t.cents)),
           button('Erledigt', () => settle(event, t), 'pill'))))),
-    button('In die Gruppe teilen', () => shareSummary(event), 'primary'),
-    h('div', { className: 'links' },
+    dock([status(), button('Weiter eintragen', () => commit(() => { find(event.id).ended = false; }), 'primary')],
+      button('Anlässe', showEvents),
       button('Details', () => showDetails(event.id)),
-      button('Neuer Anlass', () => showEvent(groupOf(event)))),
+      button('Teilen', () => shareSummary(event))),
   );
 }
 
@@ -148,6 +146,7 @@ function renderWelcome() {
       h('h1', {}, 'quitt'),
       h('p', {}, 'Ausgaben eintragen, am Ende wissen, wer wem wie viel überweist.'),
       broken && h('p', {}, 'Die gespeicherten Daten waren nicht lesbar. Eine Kopie liegt noch auf diesem Gerät. Stelle am besten deine letzte Sicherung wieder her.'),
+      status(),
       button('Gruppe anlegen', () => showGroup(), 'primary'),
       button('Sicherung wiederherstellen', restore)),
   );
@@ -158,6 +157,7 @@ function renderNoEvent() {
     h('section', { className: 'welcome' },
       h('h1', {}, 'Kein Anlass'),
       h('p', {}, 'Lege einen Anlass an, um Ausgaben einzutragen.'),
+      status(),
       button('Neuer Anlass', () => (state.groups.length === 1 ? showEvent(state.groups[0]) : showEvents()), 'primary'),
       button('Gruppen verwalten', showEvents)),
   );
@@ -176,31 +176,37 @@ const emptyDraft = (event) => {
 };
 
 /** Eingabefelder für eine Ausgabe. Schreibt jede Änderung nach d. */
-function form(event, d, label, onsubmit) {
+function form(event, d, label, onsubmit, links) {
   const amount = h('input', {
     inputMode: 'decimal', autocomplete: 'off', placeholder: '0', maxLength: 12, 'aria-label': 'Betrag in Euro', value: d.amount,
-    oninput: () => { d.amount = amount.value; update(); },
+    oninput: () => { d.amount = amount.value; changed(); },
   });
   const note = h('input', {
     className: 'input', autocomplete: 'off', maxLength: 80, placeholder: 'Wofür? (optional)', 'aria-label': 'Wofür? (optional)', value: d.note, enterKeyHint: 'done',
-    oninput: () => { d.note = note.value; },
+    oninput: () => { d.note = note.value; changed(); },
     onkeydown: (e) => { if (e.key === 'Enter') note.blur(); },
   });
   const chips = (title, onTap) => h('div', { className: 'chips', role: 'group', 'aria-label': title },
     event.people.map((p) => h('button', {
       type: 'button', className: `chip ${colorOf(event, p.id)}`, 'data-id': p.id,
-      onclick: () => { document.activeElement?.blur(); onTap(p.id); update(); },
+      onclick: () => { document.activeElement?.blur(); onTap(p.id); changed(); },
     }, p.name)));
   const byChips = chips('Wer hat bezahlt?', (id) => { d.by = id; });
   const forChips = chips('Für wen?', (id) => { if (!d.who.delete(id)) d.who.add(id); });
   const all = button('', () => {
     if (d.who.size === event.people.length) d.who.clear();
     else event.people.forEach((p) => d.who.add(p.id));
-    update();
+    changed();
   });
-  const sentence = h('p', { className: 'sentence', 'aria-live': 'polite' });
-  const save = button('', () => onsubmit({ by: d.by, for: selected(), cents: parseCents(d.amount), note: d.note.trim() }), 'primary');
+  const line = h('div', { className: 'status' });
+  const save = button('', () => {
+    // Ohne Betrag öffnet der große Knopf die Zifferntastatur.
+    if (parseCents(d.amount) === null) amount.focus();
+    else onsubmit({ by: d.by, for: selected(), cents: parseCents(d.amount), note: d.note.trim() });
+  }, 'primary');
   const selected = () => event.people.map((p) => p.id).filter((id) => d.who.has(id));
+
+  function changed() { say(null); update(); }
 
   function update() {
     const cents = parseCents(d.amount);
@@ -211,43 +217,41 @@ function form(event, d, label, onsubmit) {
 
     const missing = cents === null ? (d.amount ? 'Betrag prüfen' : 'Betrag eingeben')
       : d.by === null ? 'Wer hat bezahlt?' : d.who.size === 0 ? 'Für wen?' : null;
-    save.disabled = missing !== null;
+    save.disabled = cents !== null && missing !== null;
     save.textContent = missing ?? label;
 
-    if (missing) { sentence.replaceChildren(); return; }
+    if (missing) { line.replaceChildren(...(d === draft ? noticeContent() : [])); return; }
     const ids = selected();
     const shares = split({ cents, by: d.by, for: ids });
     const debtors = ids.filter((id) => id !== d.by);
     const each = shares.get(debtors[0]);
     const joiner = debtors.length === 1 ? ' ' : debtors.every((id) => shares.get(id) === each) ? ' je ' : ' je rund ';
-    sentence.replaceChildren(...(debtors.length === 0
+    line.replaceChildren(h('p', {}, debtors.length === 0
       ? [tag(event, d.by), ' zahlt nur für sich.']
       : [...names(event, debtors), debtors.length === 1 ? ' schuldet ' : ' schulden ', tag(event, d.by), joiner, h('b', {}, formatCents(each))]));
   }
 
   update();
-  return h('div', { className: 'form' },
+  return h('div', { className: 'form body' },
     h('label', { className: 'money' }, amount, h('span', {}, '€')),
     h('h2', {}, 'Wer hat bezahlt?'), byChips,
     h('div', { className: 'split' }, h('h2', {}, 'Für wen?'), all), forChips,
     note,
-    h('div', { className: 'dock' }, sentence, save));
+    dock([line, save], links));
 }
 
 function showItem(event, item) {
   const amount = (item.cents / 100).toFixed(item.cents % 100 ? 2 : 0).replace('.', ',');
-  openSheet('Ausgabe ändern',
-    form(event, { ...emptyDraft(event), amount, note: item.note, by: item.by, who: new Set(item.for) }, 'Änderung speichern', (values) => {
+  const change = form(event, { ...emptyDraft(event), amount, note: item.note, by: item.by, who: new Set(item.for) }, 'Änderung speichern', (values) => {
       sheet.close();
       commit(() => Object.assign(find(event.id).items.find((i) => i.id === item.id), values), 'Geändert');
-    }),
-    button('Ausgabe löschen', () => removeItem(event, item), 'danger'));
+    }, [closeButton(), button('Löschen', () => removeItem(event, item), 'danger')]);
+  openSheet('Ausgabe ändern', [change], '');
 }
 
 function showSettled(event, item) {
-  openSheet('Rückzahlung',
-    h('p', { className: 'lead' }, tag(event, item.by), ' hat ', tag(event, item.for[0]), ` ${formatCents(item.cents)} überwiesen.`),
-    button('Rückzahlung löschen', () => removeItem(event, item), 'danger'));
+  openSheet('Rückzahlung', [h('p', { className: 'lead' }, tag(event, item.by), ' hat ', tag(event, item.for[0]), ` ${formatCents(item.cents)} überwiesen.`)],
+    dock(null, closeButton('Schließen'), button('Löschen', () => removeItem(event, item), 'danger')));
 }
 
 function removeItem(event, item) {
@@ -260,7 +264,7 @@ function removeItem(event, item) {
 
 function showDetails(id) {
   const event = view(find(id));
-  openSheet('Details',
+  openSheet('Details', [
     h('ul', {}, perPerson(event).map((p) => h('li', { className: 'line' },
       h('span', { className: 'what' }, tag(event, p.id)),
       h('span', { className: 'amount' }, p.open === 0 ? 'quitt' : p.open > 0 ? `bekommt ${formatCents(p.open)}` : `zahlt ${formatCents(-p.open)}`),
@@ -271,14 +275,14 @@ function showDetails(id) {
         h('span', { className: 'what' }, i.settle ? 'Rückzahlung' : i.note || 'Ausgabe'),
         h('span', { className: 'amount' }, formatCents(i.cents)),
         h('span', { className: 'sub' }, tag(event, i.by), i.settle ? ' an ' : ' für ', everyone(event, i.for)),
-        h('span', { className: 'sub date' }, new Date(i.at).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })))))));
+        h('span', { className: 'sub date' }, new Date(i.at).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' }))))))]);
 }
 
 // ---------- Gruppen und Anlässe ----------
 
 function showEvents() {
-  openSheet('Anlässe',
-    state.groups.map((g) => h('section', { className: 'group' },
+  openSheet('Anlässe', [
+    ...state.groups.map((g) => h('section', { className: 'group' },
       h('div', { className: 'split' }, h('h2', {}, g.name), button('Bearbeiten', () => showGroup(g))),
       h('p', { className: 'sub' }, names(g, g.people.map((p) => p.id))),
       h('ul', {}, state.events.filter((e) => e.group === g.id).reverse().map((e) => {
@@ -291,10 +295,10 @@ function showEvents() {
           button('Ändern', () => showEvent(g, e)));
       })),
       button('Neuer Anlass', () => showEvent(g), 'pill'))),
-    button('Neue Gruppe', () => showGroup(), 'primary'),
     h('section', { className: 'backup' },
       h('p', {}, 'Alles liegt nur auf diesem Gerät. Löschst du die App, sind die Daten weg.'),
-      button('Sichern', backup), button('Wiederherstellen', restore)));
+      button('Sichern', backup), button('Wiederherstellen', restore))],
+  dock(null, closeButton('Schließen'), button('Neue Gruppe', () => showGroup())));
 }
 
 const field = (label, props) => {
@@ -322,11 +326,11 @@ function showEvent(group, event) {
   }, 'primary');
   function update() { save.disabled = !name.input.value.trim(); }
 
-  openSheet(event ? 'Anlass ändern' : `Neuer Anlass für ${group.name}`, name.el, save,
-    event && button('Anlass löschen', () => {
+  openSheet(event ? 'Anlass ändern' : `Neuer Anlass für ${group.name}`, [name.el], dock(save, closeButton(),
+    event && button('Löschen', () => {
       sheet.close();
       commit(() => dropEvents((e) => e.id === event.id), `„${event.name}“ gelöscht`);
-    }, 'danger'));
+    }, 'danger')));
   update();
   if (!event) name.input.focus();
 }
@@ -374,19 +378,20 @@ function showGroup(group) {
     save.textContent = missing ?? (group ? 'Änderung speichern' : 'Gruppe anlegen');
   }
 
-  openSheet(group ? 'Gruppe bearbeiten' : 'Neue Gruppe', name.el,
+  openSheet(group ? 'Gruppe bearbeiten' : 'Neue Gruppe', [name.el,
     h('h2', {}, 'Wer gehört dazu?'), list,
     button('Person hinzufügen', () => { addPerson().focus(); update(); }),
     group && used.size > 0 && h('p', { className: 'sub' }, 'Wer schon in einer Ausgabe steht, lässt sich nicht entfernen.'),
-    !group && first.el, save,
-    group && button('Gruppe löschen', () => {
+    !group && first.el,
+  ], dock(save, closeButton(),
+    group && button('Löschen', () => {
       if (events.length && !confirm(`„${group.name}“ mit ${plural(events.length, 'Anlass', 'Anlässen')} löschen?`)) return;
       sheet.close();
       commit(() => {
         state.groups = state.groups.filter((g) => g.id !== group.id);
         dropEvents((e) => e.group === group.id);
       }, `„${group.name}“ gelöscht`);
-    }, 'danger'));
+    }, 'danger')));
   update();
 }
 
@@ -398,11 +403,13 @@ async function shareSummary(event) {
     if (navigator.share) await navigator.share({ text });
     else {
       await navigator.clipboard.writeText(text);
-      toast('Text kopiert');
+      say('Text kopiert');
     }
   } catch (e) {
-    if (e.name !== 'AbortError') toast('Teilen hat nicht geklappt. Versuche es noch einmal.');
+    if (e.name === 'AbortError') return;
+    say('Teilen hat nicht geklappt. Versuche es noch einmal.');
   }
+  render();
 }
 
 async function backup() {
@@ -428,7 +435,8 @@ function restore() {
       data = validate(JSON.parse(await input.files[0].text()));
     } catch {
       sheet.close();
-      toast('Das ist keine quitt-Sicherung. Es wurde nichts geändert.');
+      say('Das ist keine quitt-Sicherung. Es wurde nichts geändert.');
+      render();
       return;
     }
     if (state.groups.length && !confirm(`Alles auf diesem Gerät durch die Sicherung mit ${plural(data.events.length, 'Anlass', 'Anlässen')} ersetzen?`)) return;
