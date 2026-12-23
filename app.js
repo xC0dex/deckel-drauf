@@ -89,6 +89,7 @@ const dock = (main, ...links) => h('div', { className: 'dock' }, main, h('nav', 
 /** Dialog. bar ist die untere Leiste, ohne Angabe nur "Schließen". */
 function openSheet(title, content, bar = dock(null, closeButton('Schließen'))) {
   sheet.replaceChildren(h('header', {}, h('h1', {}, title)), h('div', { className: 'body' }, content.filter(Boolean)), bar);
+  sheet.setAttribute('aria-label', title);
   if (!sheet.open) sheet.showModal();
   sheet.focus(); // Der Browser wählt sonst selbst einen Knopf aus.
   sheet.scrollTop = 0;
@@ -109,6 +110,7 @@ function render() {
 function focusAmount() {
   const input = app.querySelector('.money input');
   if (!input || sheet.open) return;
+  scrollTo(0, 0);
   input.blur();
   input.focus({ preventScroll: true });
 }
@@ -128,7 +130,7 @@ function renderEntry(event) {
   const n = event.items.filter((i) => !i.settle).length;
   app.replaceChildren(heading(event), form(event, draft, 'Eintragen', (values) => {
     draft = null;
-    commit(() => find(event.id).items.push({ id: newId(), ...values, at: Date.now(), settle: false }), `${values.note || 'Ausgabe'} eingetragen, ${formatCents(values.cents)}`);
+    commit(() => find(event.id).items.push({ id: newId(), ...values, at: Date.now(), settle: false }), `${formatCents(values.cents)} eingetragen${values.note && `: ${values.note}`}`);
     scrollTo(0, 0);
   }, [
     button('Anlässe', showEvents),
@@ -268,13 +270,13 @@ function showItem(event, item) {
   const change = form(event, { ...emptyDraft(event), amount, note: item.note, by: item.by, who: new Set(item.for) }, 'Änderung speichern', (values) => {
       sheet.close();
       commit(() => Object.assign(find(event.id).items.find((i) => i.id === item.id), values), 'Geändert');
-    }, [closeButton(), button('Löschen', () => removeItem(event, item), 'danger')]);
+    }, [closeButton(), button('Löschen', () => removeItem(event, item), 'text danger')]);
   openSheet('Ausgabe ändern', [change], '');
 }
 
 function showSettled(event, item) {
   openSheet('Rückzahlung', [h('p', { className: 'lead' }, tag(event, item.by), ' hat ', tag(event, item.for[0]), ` ${formatCents(item.cents)} überwiesen.`)],
-    dock(null, closeButton('Schließen'), button('Löschen', () => removeItem(event, item), 'danger')));
+    dock(null, closeButton('Schließen'), button('Löschen', () => removeItem(event, item), 'text danger')));
 }
 
 function removeItem(event, item) {
@@ -347,7 +349,7 @@ function showEvent(group, event) {
     const value = name.input.value.trim();
     sheet.close();
     commit(() => { if (event) find(event.id).name = value; else addEvent(group.id, value); });
-    focusAmount();
+    if (!event) focusAmount();
   }, 'primary');
   function update() { save.disabled = !name.input.value.trim(); }
 
@@ -355,7 +357,7 @@ function showEvent(group, event) {
     event && button('Löschen', () => {
       sheet.close();
       commit(() => dropEvents((e) => e.id === event.id), `„${event.name}“ gelöscht`);
-    }, 'danger')));
+    }, 'text danger')));
   update();
   if (!event) name.input.focus();
 }
@@ -417,7 +419,7 @@ function showGroup(group) {
         state.groups = state.groups.filter((g) => g.id !== group.id);
         dropEvents((e) => e.group === group.id);
       }, `„${group.name}“ gelöscht`);
-    }, 'danger')));
+    }, 'text danger')));
   update();
 }
 
@@ -480,7 +482,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentEleme
 addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'));
 
 // Beim Zurückkehren zur App ist der Betrag wieder ausgewählt, solange nichts angefangen ist.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !draft?.amount) focusAmount(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !draft?.amount && !draft?.note) focusAmount(); });
 
 load();
 render();
