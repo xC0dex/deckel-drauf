@@ -1,6 +1,6 @@
 import { parseCents, formatCents, split, plan, openTransfers, total, nameOf, summary, perPerson, validate } from './logic.js';
 
-const KEY = 'quitt.v2';
+const KEY = 'quitt.v2'; // Alter Name der App. Nicht ändern, sonst fehlen vorhandene Daten.
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
 const live = document.getElementById('live');
@@ -16,7 +16,7 @@ function load() {
     raw = localStorage.getItem(KEY);
     if (raw !== null) state = validate(JSON.parse(raw));
   } catch {
-    if (raw === null) return say('Der Browser erlaubt hier kein Speichern. Öffne quitt vom Home-Bildschirm.');
+    if (raw === null) return say('Der Browser erlaubt hier kein Speichern. Öffne Deckel drauf vom Home-Bildschirm.');
     broken = raw;
     // Kopie behalten, bevor neue Einträge das Original überschreiben.
     try { localStorage.setItem(`${KEY}.defekt`, raw); } catch { /* Das Original liegt noch unter KEY. */ }
@@ -90,6 +90,7 @@ const dock = (main, ...links) => h('div', { className: 'dock' }, main, h('nav', 
 function openSheet(title, content, bar = dock(null, closeButton('Schließen'))) {
   sheet.replaceChildren(h('header', {}, h('h1', {}, title)), h('div', { className: 'body' }, content.filter(Boolean)), bar);
   if (!sheet.open) sheet.showModal();
+  sheet.focus(); // Der Browser wählt sonst selbst einen Knopf aus.
   sheet.scrollTop = 0;
 }
 const closeButton = (text = 'Abbrechen') => button(text, () => sheet.close());
@@ -102,6 +103,14 @@ function render() {
   if (!event) return renderNoEvent();
   if (event.ended) renderResult(view(event));
   else renderEntry(view(event));
+}
+
+/** Wählt den Betrag aus. Das vorherige blur() holt auf iOS die Tastatur auch dann, wenn das Feld schon aktiv ist. */
+function focusAmount() {
+  const input = app.querySelector('.money input');
+  if (!input || sheet.open) return;
+  input.blur();
+  input.focus({ preventScroll: true });
 }
 
 const heading = (event) => h('header', {}, h('h1', {}, event.name), h('span', { className: 'sub' }, groupOf(event).name));
@@ -140,7 +149,7 @@ function renderResult(event) {
           h('p', {}, tag(event, t.from), ' überweist ', tag(event, t.to)),
           h('strong', {}, formatCents(t.cents)),
           h('button', { type: 'button', className: 'pill check', 'aria-pressed': t.settled !== null, onclick: () => settle(event, t) }, 'Erledigt'))))),
-    dock([status(rows.length > 0 && quitt ? 'Alle sind quitt.' : null), button('Weiter eintragen', () => commit(() => { find(event.id).ended = false; }), 'primary')],
+    dock([status(rows.length > 0 && quitt ? 'Alle sind quitt.' : null), button('Weiter eintragen', () => { commit(() => { find(event.id).ended = false; }); focusAmount(); }, 'primary')],
       button('Anlässe', showEvents),
       button('Details', () => showDetails(event.id)),
       button('Teilen', () => shareSummary(event))),
@@ -150,7 +159,7 @@ function renderResult(event) {
 function renderWelcome() {
   app.replaceChildren(
     h('section', { className: 'welcome' },
-      h('h1', {}, 'quitt'),
+      h('h1', {}, 'Deckel drauf'),
       h('p', {}, 'Ausgaben eintragen, am Ende wissen, wer wem wie viel überweist.'),
       broken && h('p', {}, 'Die gespeicherten Daten waren nicht lesbar. Sichere sie als Datei und stelle dann deine letzte Sicherung wieder her.'),
       broken && button('Unlesbare Daten sichern', () => saveFile(broken, 'defekt')),
@@ -304,7 +313,7 @@ function showEvents() {
         const status = !e.ended ? plural(e.items.filter((i) => !i.settle).length, 'Ausgabe', 'Ausgaben')
           : open ? `Beendet, ${plural(open, 'Überweisung', 'Überweisungen')} offen` : 'Beendet, alle sind quitt';
         return h('li', { className: 'event' },
-          h('button', { type: 'button', className: 'line', 'aria-current': e.id === state.current, onclick: () => { sheet.close(); commit(() => { state.current = e.id; }); } },
+          h('button', { type: 'button', className: 'line', 'aria-current': e.id === state.current, onclick: () => { sheet.close(); commit(() => { state.current = e.id; }); focusAmount(); } },
             h('span', { className: 'what' }, e.name), h('span', { className: 'sub' }, status)),
           button('Ändern', () => showEvent(g, e)));
       })),
@@ -338,6 +347,7 @@ function showEvent(group, event) {
     const value = name.input.value.trim();
     sheet.close();
     commit(() => { if (event) find(event.id).name = value; else addEvent(group.id, value); });
+    focusAmount();
   }, 'primary');
   function update() { save.disabled = !name.input.value.trim(); }
 
@@ -379,6 +389,7 @@ function showGroup(group) {
       state.groups.push(created);
       addEvent(created.id, first.input.value.trim());
     }, group && 'Geändert');
+    if (!group) focusAmount();
     navigator.storage?.persist?.().catch(() => {});
   }, 'primary');
 
@@ -430,7 +441,7 @@ async function shareSummary(event) {
 const backup = () => saveFile(JSON.stringify(state, null, 2), 'sicherung');
 
 async function saveFile(text, kind) {
-  const file = new File([text], `quitt-${kind}-${new Date().toLocaleDateString('sv')}.json`, { type: 'application/json' });
+  const file = new File([text], `deckel-drauf-${kind}-${new Date().toLocaleDateString('sv')}.json`, { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) {
     try {
       await navigator.share({ files: [file] });
@@ -452,7 +463,7 @@ function restore() {
       data = validate(JSON.parse(await input.files[0].text()));
     } catch {
       sheet.close();
-      say('Das ist keine quitt-Sicherung. Es wurde nichts geändert.');
+      say('Das ist keine Sicherung von Deckel drauf. Es wurde nichts geändert.');
       render();
       return;
     }
@@ -464,6 +475,14 @@ function restore() {
   input.click();
 }
 
+// Rahmen um das aktive Element nur für alle, die mit der Tastatur navigieren.
+addEventListener('keydown', (e) => { if (e.key === 'Tab') document.documentElement.classList.add('keys'); });
+addEventListener('pointerdown', () => document.documentElement.classList.remove('keys'));
+
+// Beim Zurückkehren zur App ist der Betrag wieder ausgewählt, solange nichts angefangen ist.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !draft?.amount) focusAmount(); });
+
 load();
 render();
+focusAmount();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

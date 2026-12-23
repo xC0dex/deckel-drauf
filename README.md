@@ -1,6 +1,6 @@
 # Deckel drauf
 
-Anschreiben, abrechnen, Deckel drauf. **quitt** ist eine kleine Web-App für den iPhone-Homescreen: Ausgaben eintragen, Stand in die Gruppe teilen, quitt sein.
+Anschreiben, abrechnen, Deckel drauf. Eine kleine Web-App für den iPhone-Homescreen: Ausgaben eintragen, Stand in die Gruppe teilen, quitt sein.
 
 - **Eintragen:** Die App öffnet direkt die Eingabe: Betrag, wer hat bezahlt, für wen. Geteilt wird gleichmäßig unter allen Ausgewählten.
 - **Beenden:** Zeigt, wer wem wie viel überweist, mit der kleinstmöglichen Zahl an Überweisungen. Bezahltes wird abgehakt. Einzelheiten stehen unter „Details“.

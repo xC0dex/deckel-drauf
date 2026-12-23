@@ -151,7 +151,7 @@ export function perPerson(event) {
 
 /** Prüft gespeicherte Daten vollständig. Gibt saubere Daten zurück oder wirft. */
 export function validate(data) {
-  const check = (ok) => { if (!ok) throw new Error('Keine gültigen quitt-Daten'); };
+  const check = (ok) => { if (!ok) throw new Error('Keine gültigen Daten'); };
   const str = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
   const unique = (ids) => new Set(ids).size === ids.length;
   check(data && data.v === 2 && Array.isArray(data.groups) && Array.isArray(data.events));

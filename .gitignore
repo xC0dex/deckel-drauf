@@ -1,4 +1,5 @@
 .DS_Store
 .claude/
 # Sicherungen aus der App enthalten echte Namen und Beträge.
+deckel-drauf-*.json
 quitt-*.json
