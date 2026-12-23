@@ -1,6 +1,6 @@
-# quitt
+# Deckel drauf
 
-Wer zahlt was für wen? Eine kleine Web-App für den iPhone-Homescreen: Ausgaben eintragen, Stand in die Gruppe teilen, quitt sein.
+Anschreiben, abrechnen, Deckel drauf. **quitt** ist eine kleine Web-App für den iPhone-Homescreen: Ausgaben eintragen, Stand in die Gruppe teilen, quitt sein.
 
 - **Eintragen:** Die App öffnet direkt die Eingabe: Betrag, wer hat bezahlt, für wen. Geteilt wird gleichmäßig unter allen Ausgewählten.
 - **Beenden:** Zeigt, wer wem wie viel überweist, mit der kleinstmöglichen Zahl an Überweisungen. Bezahltes wird abgehakt. Einzelheiten stehen unter „Details“.
@@ -11,7 +11,7 @@ Kein Konto, keine Datenbank, kein Tracking. Alle Daten liegen im Speicher der Ap
 
 ## Aufs iPhone
 
-Seite in Safari öffnen, dann Teilen und „Zum Home-Bildschirm“. **Erst danach eintragen:** Safari und die App auf dem Homescreen haben getrennte Speicher. Nach dem ersten Öffnen läuft die App auch offline.
+[xc0dex.github.io/deckel-drauf](https://xc0dex.github.io/deckel-drauf/) in Safari öffnen, dann Teilen und „Zum Home-Bildschirm“. **Erst danach eintragen:** Safari und die App auf dem Homescreen haben getrennte Speicher. Nach dem ersten Öffnen läuft die App auch offline.
 
 Die Seite braucht HTTPS, sonst funktionieren Offline-Betrieb und Teilen nicht.
 
