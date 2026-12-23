@@ -1,4 +1,4 @@
-import { parseCents, formatCents, split, transfers, total, nameOf, summary, perPerson, validate } from './logic.js';
+import { parseCents, formatCents, split, plan, openTransfers, total, nameOf, summary, perPerson, validate } from './logic.js';
 
 const KEY = 'quitt.v2';
 const app = document.getElementById('app');
@@ -75,8 +75,8 @@ function say(text, undo) {
   live.textContent = text ?? '';
 }
 const noticeContent = () => (notice
-  ? [h('span', {}, notice.text), ...(notice.undo ? [button('Rückgängig', notice.undo)] : [])] : []);
-const status = () => h('div', { className: 'status' }, noticeContent());
+  ? [h('p', {}, notice.text), ...(notice.undo ? [button('Rückgängig', notice.undo)] : [])] : []);
+const status = (text) => h('div', { className: 'status' }, text ? h('p', {}, h('b', {}, text)) : noticeContent());
 
 /** Untere Leiste: Alles Antippbare liegt in Daumenreichweite. */
 const dock = (main, ...links) => h('div', { className: 'dock' }, main, h('nav', {}, links.flat()));
@@ -118,23 +118,24 @@ function renderEntry(event) {
     scrollTo(0, 0);
   }, [
     button('Anlässe', showEvents),
-    event.items.length > 0 && button(plural(n, 'Ausgabe', 'Ausgaben'), () => showDetails(event.id)),
-    event.items.length > 0 && button('Beenden', () => commit(() => { find(event.id).ended = true; })),
+    button(plural(n, 'Ausgabe', 'Ausgaben'), () => showDetails(event.id)),
+    h('button', { type: 'button', className: 'text', disabled: event.items.length === 0, onclick: () => commit(() => { find(event.id).ended = true; }) }, 'Beenden'),
   ]));
 }
 
 /** Beendeter Anlass: wer überweist wem wie viel. */
 function renderResult(event) {
-  const open = transfers(event);
+  const rows = plan(event);
+  const quitt = rows.every((t) => t.settled);
   app.replaceChildren(
     heading(event),
     h('section', { className: 'body', 'aria-label': 'Abrechnung' },
-      open.length === 0 ? h('p', { className: 'done' }, 'Alle sind quitt.')
-        : h('ul', {}, open.map((t) => h('li', { className: 'transfer' },
+      rows.length === 0 ? h('p', { className: 'done' }, 'Alle sind quitt.')
+        : h('ul', {}, rows.map((t) => h('li', { className: t.settled ? 'transfer settled' : 'transfer' },
           h('p', {}, tag(event, t.from), ' überweist ', tag(event, t.to)),
           h('strong', {}, formatCents(t.cents)),
-          button('Erledigt', () => settle(event, t), 'pill'))))),
-    dock([status(), button('Weiter eintragen', () => commit(() => { find(event.id).ended = false; }), 'primary')],
+          h('button', { type: 'button', className: 'pill check', 'aria-pressed': t.settled !== null, onclick: () => settle(event, t) }, 'Erledigt'))))),
+    dock([status(rows.length > 0 && quitt ? 'Alle sind quitt.' : null), button('Weiter eintragen', () => commit(() => { find(event.id).ended = false; }), 'primary')],
       button('Anlässe', showEvents),
       button('Details', () => showDetails(event.id)),
       button('Teilen', () => shareSummary(event))),
@@ -165,9 +166,13 @@ function renderNoEvent() {
   );
 }
 
+/** Abhaken und wieder öffnen. Die Zeile bleibt dabei stehen. */
 function settle(event, t) {
-  commit(() => find(event.id).items.push({ id: newId(), by: t.from, for: [t.to], cents: t.cents, note: '', at: Date.now(), settle: true }),
-    `${nameOf(event, t.from)} an ${nameOf(event, t.to)}: erledigt`);
+  const target = find(event.id);
+  commit(() => {
+    if (t.settled) target.items = target.items.filter((i) => i.id !== t.settled);
+    else target.items.push({ id: newId(), by: t.from, for: [t.to], cents: t.cents, note: '', at: Date.now(), settle: true });
+  });
 }
 
 // ---------- Ausgabe ----------
@@ -230,7 +235,7 @@ function form(event, d, label, onsubmit, links) {
     const joiner = debtors.length === 1 ? ' ' : debtors.every((id) => shares.get(id) === each) ? ' je ' : ' je rund ';
     line.replaceChildren(h('p', {}, debtors.length === 0
       ? [tag(event, d.by), ' zahlt nur für sich.']
-      : [...names(event, debtors), debtors.length === 1 ? ' schuldet ' : ' schulden ', tag(event, d.by), joiner, h('b', {}, formatCents(each))]));
+      : [...(debtors.length > 3 ? [`${debtors.length} Personen`] : names(event, debtors)), debtors.length === 1 ? ' schuldet ' : ' schulden ', tag(event, d.by), joiner, h('b', {}, formatCents(each))]));
   }
 
   update();
@@ -288,7 +293,7 @@ function showEvents() {
       h('div', { className: 'split' }, h('h2', {}, g.name), button('Bearbeiten', () => showGroup(g))),
       h('p', { className: 'sub' }, names(g, g.people.map((p) => p.id))),
       h('ul', {}, state.events.filter((e) => e.group === g.id).reverse().map((e) => {
-        const open = transfers(view(e)).length;
+        const open = openTransfers(view(e)).length;
         const status = !e.ended ? plural(e.items.filter((i) => !i.settle).length, 'Ausgabe', 'Ausgaben')
           : open ? `Beendet, ${plural(open, 'Überweisung', 'Überweisungen')} offen` : 'Beendet, alle sind quitt';
         return h('li', { className: 'event' },

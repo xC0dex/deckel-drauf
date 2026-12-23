@@ -1,7 +1,7 @@
 // Jede Version bekommt einen eigenen Cache, der nur vollständig gefüllt aktiv wird.
 // So laufen nie alte und neue Dateien gemischt. Eine neue Version gilt, sobald die
 // App einmal ganz geschlossen war. VERSION setzt "npm run stamp", ein Test prüft sie.
-const VERSION = 'e7b80500f928';
+const VERSION = 'd529d0b648dc';
 const FILES = ['./', 'app.js', 'logic.js', 'style.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png'];
 const CACHE = `quitt-${VERSION}`;
 

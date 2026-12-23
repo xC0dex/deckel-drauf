@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCents, split, balances, transfers, summary, validate, total, perPerson } from '../logic.js';
+import { parseCents, split, balances, transfers, summary, validate, total, perPerson, plan, openTransfers } from '../logic.js';
 
 const people = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: { a: 'Anna', b: 'Ben', c: 'Cem', d: 'Dana' }[id] }));
 const item = (by, cents, who, extra) => ({ id: Math.random().toString(36), by, cents, for: [...who], note: '', at: 1, settle: false, ...extra });
@@ -53,6 +53,29 @@ test('Rückzahlungen zählen nicht als Ausgabe', () => {
 test('Text für den Chat', () => {
   const text = summary(event(item('a', 1500, 'b', { note: 'Essen' }))).replaceAll('\u00a0', ' ');
   assert.equal(text, 'Test\n\nBen überweist Anna 15,00 €\n\nEingetragen:\n- Essen: Anna zahlt 15,00 € für Ben');
+});
+
+test('Abhaken ändert weder Plan noch Reihenfolge und gleicht am Ende alles aus', () => {
+  const group = Array.from({ length: 6 }, (_, i) => ({ id: `p${i}`, name: `P${i}` }));
+  const any = () => `p${Math.floor(Math.random() * 6)}`;
+  for (let n = 0; n < 500; n++) {
+    const e = { id: 'e', name: 'T', people: group, items: Array.from({ length: 8 }, () => item(any(), 1 + Math.floor(Math.random() * 5000), [any(), 'p0'].filter((x, i, a) => a.indexOf(x) === i))) };
+    const strip = (rows) => rows.map(({ from, to, cents }) => ({ from, to, cents }));
+    const check = () => {
+      const before = strip(plan(e));
+      while (openTransfers(e).length) {
+        const open = openTransfers(e);
+        const t = open[Math.floor(Math.random() * open.length)];
+        e.items.push(item(t.from, t.cents, [t.to], { settle: true }));
+        assert.deepEqual(strip(plan(e)), before);
+      }
+      assert.ok([...balances(e).values()].every((c) => c === 0));
+    };
+    check();
+    // Nachträglich geänderte Ausgabe: Plan wird neu berechnet und bleibt dann wieder stabil.
+    e.items[0].cents += 777;
+    check();
+  }
 });
 
 test('Details je Person', () => {

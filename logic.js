@@ -87,6 +87,27 @@ export function transfers(event) {
   return result.sort((a, b) => b.cents - a.cents);
 }
 
+/**
+ * Der Überweisungsplan mit erledigten und offenen Zeilen in fester Reihenfolge.
+ * Abhaken ändert den Plan nicht. Nur Rückzahlungen, die nicht mehr zum Plan passen
+ * (weil danach eine Ausgabe geändert wurde), fließen vorab in die Rechnung ein.
+ */
+export function plan(event) {
+  const expenses = event.items.filter((i) => !i.settle);
+  const settled = event.items.filter((i) => i.settle);
+  // Die kleinste Zahl früher Rückzahlungen einrechnen, ab der alle späteren im Plan stehen.
+  for (let k = 0; ; k++) {
+    const rows = transfers({ ...event, items: [...expenses, ...settled.slice(0, k)] }).map((t) => ({ ...t, settled: null }));
+    const allMatch = settled.slice(k).every((i) => {
+      const row = rows.find((t) => !t.settled && t.from === i.by && t.to === i.for[0] && t.cents === i.cents);
+      if (row) row.settled = i.id;
+      return row;
+    });
+    if (allMatch) return rows;
+  }
+}
+export const openTransfers = (event) => plan(event).filter((t) => !t.settled);
+
 export const total = (event) =>
   event.items.reduce((sum, i) => sum + (i.settle ? 0 : i.cents), 0);
 
@@ -100,7 +121,7 @@ export function forText(event, ids) {
 
 /** Text für den Gruppenchat. */
 export function summary(event) {
-  const open = transfers(event);
+  const open = openTransfers(event);
   const lines = [event.name, ''];
   if (open.length === 0) lines.push('Alle sind quitt.');
   for (const t of open) {

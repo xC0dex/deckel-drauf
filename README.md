@@ -3,7 +3,7 @@
 Wer zahlt was für wen? Eine kleine Web-App für den iPhone-Homescreen: Ausgaben eintragen, Stand in die Gruppe teilen, quitt sein.
 
 - **Eintragen:** Die App öffnet direkt die Eingabe: Betrag, wer hat bezahlt, für wen. Geteilt wird gleichmäßig unter allen Ausgewählten.
-- **Beenden:** Zeigt, wer wem wie viel überweist, mit der kleinstmöglichen Zahl an Überweisungen. Einzelheiten stehen unter „Details“.
+- **Beenden:** Zeigt, wer wem wie viel überweist, mit der kleinstmöglichen Zahl an Überweisungen. Bezahltes wird abgehakt. Einzelheiten stehen unter „Details“.
 - **Gruppen und Anlässe:** Beliebig viele Gruppen, jede mit eigenen Personen und beliebig vielen Anlässen.
 - **Teilen:** Die Abrechnung geht als Text in den Gruppenchat.
 
