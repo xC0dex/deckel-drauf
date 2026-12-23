@@ -1,0 +1,3 @@
+#!/bin/sh
+# main geht sofort online: nur pushen, wenn Tests und Version stimmen.
+exec npm test

@@ -1,53 +1,29 @@
 import { parseCents, formatCents, split, plan, openTransfers, total, nameOf, summary, perPerson, validate } from './logic.js';
+import { createStore } from './store.js';
 
-const KEY = 'quitt.v2'; // Alter Name der App. Nicht ändern, sonst fehlen vorhandene Daten.
 const app = document.getElementById('app');
 const sheet = document.getElementById('sheet');
 const live = document.getElementById('live');
 
 // ---------- Daten ----------
 
-let state = { v: 2, current: null, groups: [], events: [] };
-let broken = null; // unlesbare Daten im Original
+const store = createStore(() => localStorage);
 
-function load() {
-  let raw = null;
-  try {
-    raw = localStorage.getItem(KEY);
-    if (raw !== null) state = validate(JSON.parse(raw));
-  } catch {
-    if (raw === null) return say('Der Browser erlaubt hier kein Speichern. Öffne Deckel drauf vom Home-Bildschirm.');
-    broken = raw;
-    // Kopie behalten, bevor neue Einträge das Original überschreiben.
-    try { localStorage.setItem(`${KEY}.defekt`, raw); } catch { /* Das Original liegt noch unter KEY. */ }
-  }
-}
-
-/** Kopie früher unlesbarer Daten, falls es eine gibt. */
-function rescued() {
-  try { return localStorage.getItem(`${KEY}.defekt`); } catch { return null; }
-}
-
-/** Ändern, speichern, neu zeichnen. Mit message gibt es eine Rückmeldung samt "Rückgängig". */
-function commit(change, message) {
-  const before = JSON.stringify(state);
-  change();
-  try {
-    localStorage.setItem(KEY, JSON.stringify(validate(state)));
-  } catch {
-    state = JSON.parse(before);
-    say('Das ließ sich nicht speichern. Es wurde nichts geändert.');
-    render();
-    return;
-  }
-  say(message, message && (() => commit(() => { state = JSON.parse(before); })));
+/** Speichern, melden, neu zeichnen. save ist store.change oder store.replace. Mit message gibt es ein "Rückgängig". */
+function apply(save, value, message) {
+  const before = save(value);
+  if (before) say(message, message && (() => apply(store.replace, before)));
+  else say('Das ließ sich nicht speichern. Es wurde nichts geändert.');
   render();
+  return before !== null;
 }
+/** edit bekommt eine Kopie des Zustands und ändert sie direkt. */
+const commit = (edit, message) => apply(store.change, edit, message);
 
-const groupOf = (event) => state.groups.find((g) => g.id === event.group);
-/** Der gewählte Anlass samt Personen seiner Gruppe. Nur zum Lesen, geändert wird über find(). */
+const find = (id, state = store.state) => state.events.find((e) => e.id === id);
+const groupOf = (event) => store.state.groups.find((g) => g.id === event.group);
+/** Der Anlass samt Personen seiner Gruppe. Nur zum Lesen. */
 const view = (event) => ({ ...event, people: groupOf(event).people });
-const find = (id) => state.events.find((e) => e.id === id);
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
 
 // ---------- Bausteine ----------
@@ -81,14 +57,14 @@ function say(text, undo) {
 }
 const noticeContent = () => (notice
   ? [h('p', {}, notice.text), ...(notice.undo ? [button('Rückgängig', notice.undo)] : [])] : []);
-const status = (text) => h('div', { className: 'status' }, text && !notice ? h('p', {}, h('b', {}, text)) : noticeContent());
+const statusLine = (text) => h('div', { className: 'status' }, text && !notice ? h('p', {}, h('b', {}, text)) : noticeContent());
 
 /** Untere Leiste: Alles Antippbare liegt in Daumenreichweite. */
 const dock = (main, ...links) => h('div', { className: 'dock' }, main, h('nav', {}, links.flat()));
 
-/** Dialog. bar ist die untere Leiste, ohne Angabe nur "Schließen". */
+/** Dialog. bar ist die untere Leiste, ohne Angabe nur "Schließen", mit null keine. */
 function openSheet(title, content, bar = dock(null, closeButton('Schließen'))) {
-  sheet.replaceChildren(h('header', {}, h('h1', {}, title)), h('div', { className: 'body' }, content.filter(Boolean)), bar);
+  sheet.replaceChildren(h('header', {}, h('h1', {}, title)), h('div', { className: 'body' }, content.filter(Boolean)), bar ?? '');
   sheet.setAttribute('aria-label', title);
   if (!sheet.open) sheet.showModal();
   sheet.focus(); // Der Browser wählt sonst selbst einen Knopf aus.
@@ -99,8 +75,8 @@ const closeButton = (text = 'Abbrechen') => button(text, () => sheet.close());
 // ---------- Startseite ----------
 
 function render() {
-  if (state.groups.length === 0) return renderWelcome();
-  const event = find(state.current);
+  if (store.state.groups.length === 0) return renderWelcome();
+  const event = find(store.state.current);
   if (!event) return renderNoEvent();
   if (event.ended) renderResult(view(event));
   else renderEntry(view(event));
@@ -128,15 +104,26 @@ function renderEntry(event) {
   draft.known = new Set(ids);
 
   const n = event.items.filter((i) => !i.settle).length;
-  app.replaceChildren(heading(event), form(event, draft, 'Eintragen', (values) => {
-    draft = null;
-    commit(() => find(event.id).items.push({ id: newId(), ...values, at: Date.now(), settle: false }), `${formatCents(values.cents)} eingetragen${values.note && `: ${values.note}`}`);
-    scrollTo(0, 0);
-  }, [
-    button('Anlässe', showEvents),
-    button(plural(n, 'Ausgabe', 'Ausgaben'), () => showDetails(event.id)),
-    h('button', { type: 'button', className: 'text', disabled: event.items.length === 0, onclick: () => commit(() => { find(event.id).ended = true; }) }, 'Beenden'),
-  ]));
+  app.replaceChildren(heading(event), form(event, draft, {
+    label: 'Eintragen',
+    notice: noticeContent,
+    onsubmit(values) {
+      const entered = draft;
+      draft = null;
+      const saved = commit((d) => { find(event.id, d).items.push({ id: newId(), ...values, at: Date.now(), settle: false }); },
+        `${formatCents(values.cents)} eingetragen${values.note && `: ${values.note}`}`);
+      if (!saved) {
+        draft = entered;
+        render();
+      }
+      scrollTo(0, 0);
+    },
+    links: [
+      button('Anlässe', showEvents),
+      button(plural(n, 'Ausgabe', 'Ausgaben'), () => showDetails(event.id)),
+      h('button', { type: 'button', className: 'text', disabled: event.items.length === 0, onclick: () => commit((d) => { find(event.id, d).ended = true; }) }, 'Beenden'),
+    ],
+  }));
 }
 
 /** Beendeter Anlass: wer überweist wem wie viel. */
@@ -147,11 +134,11 @@ function renderResult(event) {
     heading(event),
     h('section', { className: 'body', 'aria-label': 'Abrechnung' },
       rows.length === 0 ? h('p', { className: 'done' }, 'Alle sind quitt.')
-        : h('ul', {}, rows.map((t) => h('li', { className: t.settled ? 'transfer settled' : 'transfer' },
+        : h('ul', {}, rows.map((t, i) => h('li', { className: t.settled ? 'transfer settled' : 'transfer' },
           h('p', {}, tag(event, t.from), ' überweist ', tag(event, t.to)),
           h('strong', {}, formatCents(t.cents)),
-          h('button', { type: 'button', className: 'pill check', 'aria-pressed': t.settled !== null, onclick: () => settle(event, t) }, 'Erledigt'))))),
-    dock([status(rows.length > 0 && quitt ? 'Alle sind quitt.' : null), button('Weiter eintragen', () => { commit(() => { find(event.id).ended = false; }); focusAmount(); }, 'primary')],
+          h('button', { type: 'button', className: 'pill check', 'aria-pressed': t.settled !== null, onclick: () => settle(event, t, i) }, 'Erledigt'))))),
+    dock([statusLine(rows.length > 0 && quitt ? 'Alle sind quitt.' : null), button('Weiter eintragen', () => { commit((d) => { find(event.id, d).ended = false; }); focusAmount(); }, 'primary')],
       button('Anlässe', showEvents),
       button('Details', () => showDetails(event.id)),
       button('Teilen', () => shareSummary(event))),
@@ -163,9 +150,9 @@ function renderWelcome() {
     h('section', { className: 'welcome' },
       h('h1', {}, 'Deckel drauf'),
       h('p', {}, 'Ausgaben eintragen, am Ende wissen, wer wem wie viel überweist.'),
-      broken && h('p', {}, 'Die gespeicherten Daten waren nicht lesbar. Sichere sie als Datei und stelle dann deine letzte Sicherung wieder her.'),
-      broken && button('Unlesbare Daten sichern', () => saveFile(broken, 'defekt')),
-      status(),
+      store.broken && h('p', {}, 'Die gespeicherten Daten waren nicht lesbar. Sichere sie als Datei und stelle dann deine letzte Sicherung wieder her.'),
+      store.broken && button('Unlesbare Daten sichern', () => saveFile(store.broken, 'defekt')),
+      statusLine(),
       button('Gruppe anlegen', () => showGroup(), 'primary'),
       button('Sicherung wiederherstellen', restore)),
   );
@@ -176,19 +163,21 @@ function renderNoEvent() {
     h('section', { className: 'welcome' },
       h('h1', {}, 'Kein Anlass'),
       h('p', {}, 'Lege einen Anlass an, um Ausgaben einzutragen.'),
-      status(),
-      button('Neuer Anlass', () => (state.groups.length === 1 ? showEvent(state.groups[0]) : showEvents()), 'primary'),
+      statusLine(),
+      button('Neuer Anlass', () => (store.state.groups.length === 1 ? showEvent(store.state.groups[0]) : showEvents()), 'primary'),
       button('Gruppen verwalten', showEvents)),
   );
 }
 
 /** Abhaken und wieder öffnen. Die Zeile bleibt dabei stehen. */
-function settle(event, t) {
-  const target = find(event.id);
-  commit(() => {
+function settle(event, t, row) {
+  commit((d) => {
+    const target = find(event.id, d);
     if (t.settled) target.items = target.items.filter((i) => i.id !== t.settled);
     else target.items.push({ id: newId(), by: t.from, for: [t.to], cents: t.cents, note: '', at: Date.now(), settle: true });
   });
+  // Das Neuzeichnen verwirft den Fokus. Wer mit Tastatur oder VoiceOver arbeitet, soll seine Stelle behalten.
+  app.querySelectorAll('.check')[row]?.focus({ preventScroll: true });
 }
 
 // ---------- Ausgabe ----------
@@ -198,8 +187,11 @@ const emptyDraft = (event) => {
   return { amount: '', note: '', by: null, who: new Set(ids), known: new Set(ids) };
 };
 
-/** Eingabefelder für eine Ausgabe. Schreibt jede Änderung nach d. */
-function form(event, d, label, onsubmit, links) {
+/**
+ * Eingabefelder für eine Ausgabe. Schreibt jede Änderung nach d.
+ * notice liefert die letzte Rückmeldung. Sie geht der Vorschau vor, bis wieder etwas eingegeben wird.
+ */
+function form(event, d, { label, onsubmit, links, notice: news = () => [] }) {
   const amount = h('input', {
     inputMode: 'decimal', autocomplete: 'off', placeholder: '0', maxLength: 12, 'aria-label': 'Betrag in Euro', value: d.amount,
     oninput: () => { d.amount = amount.value; changed(); },
@@ -243,7 +235,8 @@ function form(event, d, label, onsubmit, links) {
     save.disabled = cents !== null && missing !== null;
     save.textContent = missing ?? label;
 
-    if (missing) { line.replaceChildren(...(d === draft ? noticeContent() : [])); return; }
+    const message = news();
+    if (missing || message.length) { line.replaceChildren(...message); return; }
     const ids = selected();
     const shares = split({ cents, by: d.by, for: ids });
     const debtors = ids.filter((id) => id !== d.by);
@@ -267,11 +260,14 @@ function form(event, d, label, onsubmit, links) {
 
 function showItem(event, item) {
   const amount = (item.cents / 100).toFixed(item.cents % 100 ? 2 : 0).replace('.', ',');
-  const change = form(event, { ...emptyDraft(event), amount, note: item.note, by: item.by, who: new Set(item.for) }, 'Änderung speichern', (values) => {
+  openSheet('Ausgabe ändern', [form(event, { ...emptyDraft(event), amount, note: item.note, by: item.by, who: new Set(item.for) }, {
+    label: 'Änderung speichern',
+    onsubmit(values) {
       sheet.close();
-      commit(() => Object.assign(find(event.id).items.find((i) => i.id === item.id), values), 'Geändert');
-    }, [closeButton(), button('Löschen', () => removeItem(event, item), 'text danger')]);
-  openSheet('Ausgabe ändern', [change], '');
+      commit((d) => { Object.assign(find(event.id, d).items.find((i) => i.id === item.id), values); }, 'Geändert');
+    },
+    links: [closeButton(), button('Löschen', () => removeItem(event, item), 'text danger')],
+  })], null);
 }
 
 function showSettled(event, item) {
@@ -281,8 +277,8 @@ function showSettled(event, item) {
 
 function removeItem(event, item) {
   sheet.close();
-  commit(() => {
-    const target = find(event.id);
+  commit((d) => {
+    const target = find(event.id, d);
     target.items = target.items.filter((i) => i.id !== item.id);
   }, 'Gelöscht');
 }
@@ -307,15 +303,15 @@ function showDetails(id) {
 
 function showEvents() {
   openSheet('Anlässe', [
-    ...state.groups.map((g) => h('section', { className: 'group' },
+    ...store.state.groups.map((g) => h('section', { className: 'group' },
       h('div', { className: 'split' }, h('h2', {}, g.name), button('Bearbeiten', () => showGroup(g))),
       h('p', { className: 'sub' }, names(g, g.people.map((p) => p.id))),
-      h('ul', {}, state.events.filter((e) => e.group === g.id).reverse().map((e) => {
+      h('ul', {}, store.state.events.filter((e) => e.group === g.id).reverse().map((e) => {
         const open = openTransfers(view(e)).length;
         const status = !e.ended ? plural(e.items.filter((i) => !i.settle).length, 'Ausgabe', 'Ausgaben')
           : open ? `Beendet, ${plural(open, 'Überweisung', 'Überweisungen')} offen` : 'Beendet, alle sind quitt';
         return h('li', { className: 'event' },
-          h('button', { type: 'button', className: 'line', 'aria-current': e.id === state.current, onclick: () => { sheet.close(); commit(() => { state.current = e.id; }); focusAmount(); } },
+          h('button', { type: 'button', className: 'line', 'aria-current': e.id === store.state.current, onclick: () => { sheet.close(); commit((d) => { d.current = e.id; }); focusAmount(); } },
             h('span', { className: 'what' }, e.name), h('span', { className: 'sub' }, status)),
           button('Ändern', () => showEvent(g, e)));
       })),
@@ -323,7 +319,7 @@ function showEvents() {
     h('section', { className: 'backup' },
       h('p', {}, 'Alles liegt nur auf diesem Gerät. Löschst du die App, sind die Daten weg.'),
       button('Sichern', backup), button('Wiederherstellen', restore),
-      rescued() && button('Unlesbare Daten sichern', () => saveFile(rescued(), 'defekt')))],
+      store.rescued() && button('Unlesbare Daten sichern', () => saveFile(store.rescued(), 'defekt')))],
   dock(null, closeButton('Schließen'), button('Neue Gruppe', () => showGroup())));
 }
 
@@ -332,15 +328,15 @@ const field = (label, props) => {
   return { input, el: h('label', { className: 'field' }, h('span', {}, label), input) };
 };
 
-function addEvent(group, name) {
+function addEvent(d, group, name) {
   const event = { id: newId(), group, name, ended: false, items: [] };
-  state.events.push(event);
-  state.current = event.id;
+  d.events.push(event);
+  d.current = event.id;
 }
 
-function dropEvents(gone) {
-  state.events = state.events.filter((e) => !gone(e));
-  if (!find(state.current)) state.current = state.events.at(-1)?.id ?? null;
+function dropEvents(d, gone) {
+  d.events = d.events.filter((e) => !gone(e));
+  if (!find(d.current, d)) d.current = d.events.at(-1)?.id ?? null;
 }
 
 function showEvent(group, event) {
@@ -348,7 +344,7 @@ function showEvent(group, event) {
   const save = button(event ? 'Änderung speichern' : 'Anlass anlegen', () => {
     const value = name.input.value.trim();
     sheet.close();
-    commit(() => { if (event) find(event.id).name = value; else addEvent(group.id, value); });
+    commit((d) => { if (event) find(event.id, d).name = value; else addEvent(d, group.id, value); });
     if (!event) focusAmount();
   }, 'primary');
   function update() { save.disabled = !name.input.value.trim(); }
@@ -356,14 +352,14 @@ function showEvent(group, event) {
   openSheet(event ? 'Anlass ändern' : `Neuer Anlass für ${group.name}`, [name.el], dock(save, closeButton(),
     event && button('Löschen', () => {
       sheet.close();
-      commit(() => dropEvents((e) => e.id === event.id), `„${event.name}“ gelöscht`);
+      commit((d) => dropEvents(d, (e) => e.id === event.id), `„${event.name}“ gelöscht`);
     }, 'text danger')));
   update();
   if (!event) name.input.focus();
 }
 
 function showGroup(group) {
-  const events = state.events.filter((e) => e.group === group?.id);
+  const events = store.state.events.filter((e) => e.group === group?.id);
   const used = new Set(events.flatMap((e) => e.items).flatMap((i) => [i.by, ...i.for]));
   const name = field('Name der Gruppe', { value: group?.name ?? '', placeholder: 'Freunde, WG …', oninput: update });
   const first = field('Erster Anlass', { placeholder: 'Silvester, Skiurlaub …', oninput: update });
@@ -385,11 +381,11 @@ function showGroup(group) {
     const people = inputs().filter((i) => i.value.trim()).map((i) => ({ id: i.dataset.id ?? newId(), name: i.value.trim() }));
     const values = { name: name.input.value.trim(), people };
     sheet.close();
-    commit(() => {
-      if (group) return void Object.assign(state.groups.find((g) => g.id === group.id), values);
+    commit((d) => {
+      if (group) return void Object.assign(d.groups.find((g) => g.id === group.id), values);
       const created = { id: newId(), ...values };
-      state.groups.push(created);
-      addEvent(created.id, first.input.value.trim());
+      d.groups.push(created);
+      addEvent(d, created.id, first.input.value.trim());
     }, group && 'Geändert');
     if (!group) focusAmount();
     navigator.storage?.persist?.().catch(() => {});
@@ -415,9 +411,9 @@ function showGroup(group) {
     group && button('Löschen', () => {
       if (events.length && !confirm(`„${group.name}“ mit ${plural(events.length, 'Anlass', 'Anlässen')} löschen?`)) return;
       sheet.close();
-      commit(() => {
-        state.groups = state.groups.filter((g) => g.id !== group.id);
-        dropEvents((e) => e.group === group.id);
+      commit((d) => {
+        d.groups = d.groups.filter((g) => g.id !== group.id);
+        dropEvents(d, (e) => e.group === group.id);
       }, `„${group.name}“ gelöscht`);
     }, 'text danger')));
   update();
@@ -440,7 +436,7 @@ async function shareSummary(event) {
   render();
 }
 
-const backup = () => saveFile(JSON.stringify(state, null, 2), 'sicherung');
+const backup = () => saveFile(JSON.stringify(store.state, null, 2), 'sicherung');
 
 async function saveFile(text, kind) {
   const file = new File([text], `deckel-drauf-${kind}-${new Date().toLocaleDateString('sv')}.json`, { type: 'application/json' });
@@ -469,10 +465,10 @@ function restore() {
       render();
       return;
     }
-    if (state.groups.length && !confirm(`Alles auf diesem Gerät durch die Sicherung mit ${plural(data.events.length, 'Anlass', 'Anlässen')} ersetzen?`)) return;
+    if (store.state.groups.length && !confirm(`Alles auf diesem Gerät durch die Sicherung mit ${plural(data.events.length, 'Anlass', 'Anlässen')} ersetzen?`)) return;
     sheet.close();
     draft = null;
-    commit(() => { state = data; }, 'Wiederhergestellt');
+    apply(store.replace, data, 'Wiederhergestellt');
   };
   input.click();
 }
@@ -484,7 +480,11 @@ addEventListener('pointerdown', () => document.documentElement.classList.remove(
 // Beim Zurückkehren zur App ist der Betrag wieder ausgewählt, solange nichts angefangen ist.
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !draft?.amount && !draft?.note) focusAmount(); });
 
-load();
+if (!store.load()) say('Der Browser erlaubt hier kein Speichern. Öffne Deckel drauf vom Home-Bildschirm.');
 render();
 focusAmount();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Beim Entwickeln würde der Offline-Cache Änderungen verdecken. Lokal deshalb nur mit ?sw.
+const local = ['localhost', '127.0.0.1'].includes(location.hostname) && !location.search.includes('sw');
+if (local) navigator.serviceWorker?.getRegistrations().then((all) => all.forEach((one) => one.unregister()));
+else navigator.serviceWorker?.register('sw.js').catch(() => {});

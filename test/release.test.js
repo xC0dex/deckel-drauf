@@ -12,6 +12,8 @@ test('Alles, was die Seite lädt, ist offline verfügbar', () => {
   const { names } = versions();
   const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
   const html = [...read('index.html').matchAll(/(?:href|src)="([^"]+)"/g)].map((m) => m[1]);
-  const imports = [...read('app.js').matchAll(/from '\.\/([^']+)'/g)].map((m) => m[1]);
+  const scripts = names.filter((n) => n.endsWith('.js'));
+  const imports = scripts.flatMap((f) => [...read(f).matchAll(/(?:from|import) '\.\/([^']+)'/g)].map((m) => m[1]));
+  assert.ok(imports.length >= 3);
   for (const f of [...html, ...imports]) assert.ok(names.includes(f), f);
 });

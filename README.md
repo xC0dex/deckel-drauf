@@ -17,18 +17,23 @@ Die Seite braucht HTTPS, sonst funktionieren Offline-Betrieb und Teilen nicht.
 
 ## Entwickeln
 
+Nach dem Klonen einmal `git config core.hooksPath .githooks`. Dann laufen die Tests vor jedem Push, denn GitHub Pages veröffentlicht `main` sofort.
+
 ```bash
 npm start       # http://localhost:4173
 npm test        # Node, ohne Abhängigkeiten
 npm run stamp   # vor jedem Commit an der App: neue Version für den Offline-Cache
 ```
 
+Lokal ist der Offline-Cache aus, mit `http://localhost:4173/?sw` lässt er sich testen.
+
 Kein Build-Schritt: Die Dateien im Ordner sind die App.
 
 | Datei | Aufgabe |
 |---|---|
 | `logic.js` | Beträge, Aufteilung, Abrechnung, Prüfung der Sicherung (ohne DOM, getestet) |
-| `app.js` | Oberfläche und Speichern |
+| `store.js` | Laden, Speichern, Rückgängig (ohne DOM, getestet) |
+| `app.js` | Oberfläche |
 | `sw.js` | Offline-Cache. Eine neue Datei muss dort in `FILES` |
 | `stamp.js` | Setzt die Version in `sw.js`, ein Test prüft sie |
 

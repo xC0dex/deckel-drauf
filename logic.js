@@ -41,7 +41,7 @@ export function balances(event) {
  * Eine Gruppe mit k Personen braucht k - 1 Zahlungen, also gilt:
  * mehr Gruppen = weniger Zahlungen. Das Ergebnis ist beweisbar minimal.
  */
-function groups(open) {
+function settlingGroups(open) {
   const n = open.length;
   if (n === 0) return [];
   if (n > 16) return [open]; // Zu viele Kombinationen, dann reicht höchstens n - 1.
@@ -73,7 +73,7 @@ function groups(open) {
 export function transfers(event) {
   const open = [...balances(event)].map(([id, cents]) => ({ id, cents })).filter((o) => o.cents !== 0);
   const result = [];
-  for (const group of groups(open)) {
+  for (const group of settlingGroups(open)) {
     for (;;) {
       const from = group.reduce((a, b) => (b.cents < a.cents ? b : a));
       const to = group.reduce((a, b) => (b.cents > a.cents ? b : a));

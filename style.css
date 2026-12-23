@@ -14,6 +14,7 @@
 }
 * { box-sizing: border-box; margin: 0; }
 html { background: var(--ground); color: var(--ink); }
+/* 190px: Höhe der unteren Leiste, damit sie kein ausgewähltes Feld verdeckt. */
 html, #sheet { scroll-padding-bottom: calc(env(safe-area-inset-bottom) + 190px); }
 html:has(dialog[open]) { overflow: hidden; }
 ul { list-style: none; padding: 0; }
@@ -63,6 +64,7 @@ nav .text { flex: 1 1 0; min-height: 48px; padding: 0; font-size: 15px; white-sp
 /* Eintragen */
 .money { display: flex; align-items: baseline; gap: 10px; padding: 8px 0 4px; font-size: 72px; font-weight: 700; line-height: 1.15; letter-spacing: -.03em; font-variant-numeric: tabular-nums; caret-color: var(--accent); }
 .money input { height: 1.15em; width: 100%; field-sizing: content; min-width: 1ch; max-width: 100%; padding: 0; border: 0; border-radius: 0; outline: 0; background: none; }
+@supports (field-sizing: content) { .money input { width: auto; } }
 .money input::placeholder { color: var(--line); opacity: 1; }
 .money input:focus::placeholder { color: color-mix(in srgb, var(--accent) 45%, var(--ground)); }
 .money input[aria-invalid=true] { color: var(--danger); }
@@ -93,7 +95,7 @@ nav .text { flex: 1 1 0; min-height: 48px; padding: 0; font-size: 15px; white-sp
   .form .split { margin: 4px 0 2px; }
   .status { margin-bottom: 4px; }
   .chips { gap: 8px; }
-  .chip, .form .input { min-height: 44px; height: auto; }
+  .chip { min-height: 44px; }
   .form .input { height: 46px; margin-top: 8px; }
 }
 
@@ -139,5 +141,3 @@ li.line .sub { grid-column: 1 / -1; }
 .welcome p { font-size: 20px; color: var(--soft); }
 
 .hidden { position: fixed; top: 0; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-
-@supports (field-sizing: content) { .money input { width: auto; } }
