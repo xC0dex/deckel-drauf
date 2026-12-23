@@ -11,6 +11,7 @@
 }
 * { box-sizing: border-box; margin: 0; }
 html { background: var(--ground); color: var(--ink); }
+html, #sheet { scroll-padding-bottom: calc(env(safe-area-inset-bottom) + 190px); }
 html:has(dialog[open]) { overflow: hidden; }
 ul { list-style: none; padding: 0; }
 button, input { font: inherit; color: inherit; letter-spacing: inherit; }
@@ -78,6 +79,18 @@ nav .text:last-child:not(:first-child) { text-align: right; }
 .status { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 48px; margin-bottom: 8px; }
 .status p { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .status .text { flex: none; color: var(--ink); font-weight: 600; }
+
+.status b { flex: none; white-space: nowrap; }
+.status p b { white-space: normal; }
+
+/* Kleine Displays: alles ohne Scrollen sichtbar. */
+@media (max-height: 740px) {
+  .money { padding: 0; font-size: 52px; }
+  .form h2 { margin-top: 6px; padding-bottom: 4px; }
+  .form .split { margin-top: 2px; }
+  .chip, .form .input { min-height: 44px; height: auto; }
+  .form .input { height: 46px; margin-top: 8px; }
+}
 
 /* Abrechnung */
 .settled p, .settled strong { opacity: .35; }

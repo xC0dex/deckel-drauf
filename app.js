@@ -23,6 +23,11 @@ function load() {
   }
 }
 
+/** Kopie früher unlesbarer Daten, falls es eine gibt. */
+function rescued() {
+  try { return localStorage.getItem(`${KEY}.defekt`); } catch { return null; }
+}
+
 /** Ändern, speichern, neu zeichnen. Mit message gibt es eine Rückmeldung samt "Rückgängig". */
 function commit(change, message) {
   const before = JSON.stringify(state);
@@ -76,7 +81,7 @@ function say(text, undo) {
 }
 const noticeContent = () => (notice
   ? [h('p', {}, notice.text), ...(notice.undo ? [button('Rückgängig', notice.undo)] : [])] : []);
-const status = (text) => h('div', { className: 'status' }, text ? h('p', {}, h('b', {}, text)) : noticeContent());
+const status = (text) => h('div', { className: 'status' }, text && !notice ? h('p', {}, h('b', {}, text)) : noticeContent());
 
 /** Untere Leiste: Alles Antippbare liegt in Daumenreichweite. */
 const dock = (main, ...links) => h('div', { className: 'dock' }, main, h('nav', {}, links.flat()));
@@ -232,10 +237,12 @@ function form(event, d, label, onsubmit, links) {
     const shares = split({ cents, by: d.by, for: ids });
     const debtors = ids.filter((id) => id !== d.by);
     const each = shares.get(debtors[0]);
-    const joiner = debtors.length === 1 ? ' ' : debtors.every((id) => shares.get(id) === each) ? ' je ' : ' je rund ';
+    const prefix = debtors.length === 1 ? '' : debtors.every((id) => shares.get(id) === each) ? 'je ' : 'je rund ';
     line.replaceChildren(h('p', {}, debtors.length === 0
       ? [tag(event, d.by), ' zahlt nur für sich.']
-      : [...(debtors.length > 3 ? [`${debtors.length} Personen`] : names(event, debtors)), debtors.length === 1 ? ' schuldet ' : ' schulden ', tag(event, d.by), joiner, h('b', {}, formatCents(each))]));
+      : [...(debtors.length > 3 ? [`${debtors.length} Personen`] : names(event, debtors)), debtors.length === 1 ? ' schuldet ' : ' schulden ', tag(event, d.by)]),
+    // Eigenes Element, damit lange Namen nie den Betrag abschneiden.
+    ...(debtors.length ? [h('b', {}, prefix + formatCents(each))] : []));
   }
 
   update();
@@ -304,7 +311,8 @@ function showEvents() {
       button('Neuer Anlass', () => showEvent(g), 'pill'))),
     h('section', { className: 'backup' },
       h('p', {}, 'Alles liegt nur auf diesem Gerät. Löschst du die App, sind die Daten weg.'),
-      button('Sichern', backup), button('Wiederherstellen', restore))],
+      button('Sichern', backup), button('Wiederherstellen', restore),
+      rescued() && button('Unlesbare Daten sichern', () => saveFile(rescued(), 'defekt')))],
   dock(null, closeButton('Schließen'), button('Neue Gruppe', () => showGroup())));
 }
 
