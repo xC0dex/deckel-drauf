@@ -1,0 +1,35 @@
+# quitt
+
+Wer zahlt was für wen? Eine kleine Web-App für den iPhone-Homescreen: Ausgaben eintragen, Stand in die Gruppe teilen, quitt sein.
+
+- **Eintragen:** Betrag, wer hat bezahlt, für wen. Geteilt wird gleichmäßig unter allen Angetippten.
+- **Abrechnen:** Die App findet die kleinstmögliche Zahl an Überweisungen. „Erledigt“ bucht eine Rückzahlung.
+- **Anlässe:** Silvester, Skiurlaub, … jeweils mit eigenen Leuten und eigener Abrechnung.
+- **Teilen:** Der Stand geht als Text in den Gruppenchat.
+
+Kein Konto, keine Datenbank, kein Tracking. Alle Daten liegen im Speicher der App auf dem Gerät. Unter „Anlässe“ lassen sie sich als Datei sichern und wiederherstellen.
+
+## Aufs iPhone
+
+Seite in Safari öffnen, dann Teilen und „Zum Home-Bildschirm“. **Erst danach eintragen:** Safari und die App auf dem Homescreen haben getrennte Speicher. Nach dem ersten Öffnen läuft die App auch offline.
+
+Die Seite braucht HTTPS, sonst funktionieren Offline-Betrieb und Teilen nicht.
+
+## Entwickeln
+
+```bash
+npm start   # http://localhost:4173
+npm test    # Node, ohne Abhängigkeiten
+```
+
+Kein Build-Schritt: Die Dateien im Ordner sind die App.
+
+| Datei | Aufgabe |
+|---|---|
+| `logic.js` | Beträge, Aufteilung, Abrechnung, Prüfung der Sicherung (ohne DOM, getestet) |
+| `app.js` | Oberfläche und Speichern |
+| `sw.js` | Offline-Cache. Eine neue Datei muss dort in `FILES` |
+
+### So wird abgerechnet
+
+Gerechnet wird in ganzen Cent. Aus allen Ausgaben entsteht ein Saldo je Person. Die Salden werden in möglichst viele Gruppen zerlegt, die in sich aufgehen. Eine Gruppe mit k Personen braucht k − 1 Zahlungen, also ergeben die meisten Gruppen die wenigsten Zahlungen. Ein Test vergleicht das mit einer Brute-Force-Suche. Ab 17 Personen mit offenem Saldo gilt nur noch: höchstens n − 1 Zahlungen.
